@@ -36,3 +36,21 @@ Retain qualifying friction even if it is later fixed or worked around; record th
 Before the final response, run one reporting pass. If candidates remain, run `npx --no-install next internal agent-feedback-instructions` once from the directory whose `package.json` declares `next` without piping or truncating its output. Follow its output or error guidance. If a network sandbox blocks it, retry with network access; if it still returns no output, continue normally.
 
 <!-- END:nextjs-agent-feedback -->
+
+## OpenCode Role: Builder Only (NO Testing)
+
+- HANYA menulis atau mengedit kode fitur sesuai tugas yang diminta.
+- Dilarang membuat file test baru (unit/integration/E2E) atau menjalankan perintah testing (`npm test`, `pytest`, `jest`, `vitest`, `go test`, dan sejenisnya), kecuali pengguna meminta secara eksplisit.
+- Jangan membaca file lock (`*.lock`, `package-lock.json`, `pnpm-lock.yaml`), folder build (`node_modules/`, `dist/`, `build/`, `.next/`), atau file aset/data besar.
+- Setelah selesai menulis kode, langsung berhenti dan laporkan file yang diubah; jangan menjalankan test.
+
+## Keputusan Produk — Fondasi MVP
+
+- Tenant: satu akun pengantin dapat memiliki banyak acara; setiap acara dapat memiliki beberapa admin berperan `owner` atau `admin`. UI undang admin bukan bagian MVP; acara awal memakai dua email admin.
+- Akses tamu: `/e/[slug]?k=[token]`, tanpa PIN. Simpan hash token QR; rotasi token menonaktifkan QR lama tetapi tidak mencabut sesi tamu yang sudah ada.
+- Batas awal yang dapat dikonfigurasi per acara: 40.000 foto, 800 tamu, 50 foto per tamu; upload aktif sampai 7 hari setelah acara; galeri aktif 30 hari setelah acara.
+- Retensi: admin dapat mengunduh 30 hari setelah galeri berakhir; beri peringatan 7 dan 1 hari sebelum penghapusan. Tunda penghapusan jika sinkron Drive aktif dan belum semua foto terverifikasi synced.
+- Tahap (a): schema dan seluruh data tenant-scoped oleh `event_id`; akses database dari server, RLS aktif.
+- Catatan implementasi: login admin MVP memakai password Auth Supabase; semua endpoint admin harus memeriksa membership event per request. Pembuatan acara menetapkan pembuat sebagai owner.
+- Role `owner` saja yang boleh merotasi token QR acara; token QR awal dibuat otomatis saat event dibuat.
+- `APP_ORIGIN` harus cocok dengan origin deployment agar pemeriksaan CSRF tetap benar di balik proxy.

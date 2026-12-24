@@ -3,6 +3,23 @@
 :root {
   --background: #ffffff;
   --foreground: #171717;
+
+  /* Change this palette to re-theme the product without touching components. */
+  --theme-background: #ffffff;
+  --theme-surface: #ffffff;
+  --theme-surface-muted: #f5f8f5;
+  --theme-foreground: #18181b;
+  --theme-muted-foreground: #52525b;
+  --theme-subtle-foreground: #68766c;
+  --theme-border: #dce6df;
+  --theme-border-strong: #b7c9bb;
+  --theme-primary: #315b43;
+  --theme-primary-hover: #244733;
+  --theme-on-primary: #ffffff;
+  --theme-primary-soft: #edf3ee;
+  --theme-focus: #42634d;
+  --theme-danger: #b91c1c;
+  --theme-danger-soft: #fef2f2;
 }
 
 @theme inline {
@@ -23,4 +40,9 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+.admin-theme {
+  background: var(--theme-background);
+  color: var(--theme-foreground);
 }
