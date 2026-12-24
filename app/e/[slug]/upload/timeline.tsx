@@ -1,15 +1,40 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { createPortal } from "react-dom";
+import { PhotoCard } from "./photo-card";
 
-type Photo = { id: string; created_at: string };
+type Photo = { id: string; guest_id: string; created_at: string; guests?: { name: string } | null };
 
-export function Timeline({ slug, initialPhotos, initialHasMore, galleryOpen }: { slug: string; initialPhotos: Photo[]; initialHasMore: boolean; galleryOpen: boolean }) {
+export function Timeline({ slug, guestId, initialPhotos, initialHasMore, galleryOpen }: { slug: string; guestId: string; initialPhotos: Photo[]; initialHasMore: boolean; galleryOpen: boolean }) {
   const [photos, setPhotos] = useState(initialPhotos);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [loading, setLoading] = useState(false);
   const [selected, setSelected] = useState<Photo | null>(null);
+  const [filterMine, setFilterMine] = useState(false);
+  const [selectedImage, setSelectedImage] = useState<{ id: string; url: string } | null>(null);
   const sentinel = useRef<HTMLDivElement>(null);
+  const timelineTop = useRef<HTMLDivElement>(null);
+  const [newCount, setNewCount] = useState(0);
+  const seenIds = useRef(new Set(initialPhotos.map((photo) => photo.id)));
+  const pending = useRef<Photo[]>([]);
+  const refreshNew = useCallback(async () => {
+    const response = await fetch(`/api/guest/events/${slug}/photos?latest=1`, { cache: "no-store" });
+    if (!response.ok) return;
+    const result = await response.json() as { photos: Photo[] };
+    const additions = result.photos.filter((photo) => !seenIds.current.has(photo.id) && !photos.some((item) => item.id === photo.id) && !pending.current.some((item) => item.id === photo.id));
+    if (additions.length) { pending.current = [...additions, ...pending.current]; setNewCount(pending.current.length); }
+  }, [photos, slug]);
+  useEffect(() => { const timer = window.setInterval(() => void refreshNew(), 15000); return () => window.clearInterval(timer); }, [refreshNew]);
+  function showNew() {
+    const additions = pending.current; pending.current = [];
+    setPhotos((current) => {
+      const unseen = additions.filter((photo) => !current.some((item) => item.id === photo.id));
+      unseen.forEach((photo) => seenIds.current.add(photo.id));
+      return [...unseen, ...current];
+    }); setNewCount(0);
+    timelineTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   const loadMore = useCallback(async () => {
     if (!hasMore || loading) return;
     setLoading(true);
@@ -20,6 +45,7 @@ export function Timeline({ slug, initialPhotos, initialHasMore, galleryOpen }: {
       const response = await fetch(`/api/guest/events/${slug}/photos?${query}`, { cache: "no-store" });
       if (!response.ok) return;
       const result = await response.json() as { photos: Photo[]; hasMore: boolean };
+      result.photos.forEach((photo) => seenIds.current.add(photo.id));
       setPhotos((current) => [...current, ...result.photos.filter((photo) => !current.some((item) => item.id === photo.id))]);
       setHasMore(result.hasMore);
     } finally { setLoading(false); }
@@ -35,14 +61,26 @@ export function Timeline({ slug, initialPhotos, initialHasMore, galleryOpen }: {
     if (!selected) return;
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    function closeOnEscape(event: globalThis.KeyboardEvent) { if (event.key === "Escape") setSelected(null); }
+    function closeOnEscape(event: globalThis.KeyboardEvent) { if (event.key === "Escape") { setSelected(null); setSelectedImage(null); } }
     window.addEventListener("keydown", closeOnEscape);
     return () => { document.body.style.overflow = previousOverflow; window.removeEventListener("keydown", closeOnEscape); };
   }, [selected]);
+  useEffect(() => {
+    if (!selected) return;
+    let active = true;
+    let objectUrl = "";
+    fetch(`/api/guest/events/${slug}/photos?id=${encodeURIComponent(selected.id)}&popup=1`, { cache: "no-store" })
+      .then((response) => { if (!response.ok) throw new Error("Foto tidak tersedia."); return response.blob(); })
+      .then((blob) => { if (!active) return; objectUrl = URL.createObjectURL(blob); setSelectedImage({ id: selected.id, url: objectUrl }); })
+      .catch(() => { if (active) setSelectedImage({ id: selected.id, url: "error" }); });
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [selected, slug]);
+  function closePhoto() { setSelected(null); setSelectedImage(null); }
   function openPhoto(event: KeyboardEvent<HTMLButtonElement>, photo: Photo) {
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); setSelected(photo); }
   }
-  if (!galleryOpen) return <p className="mt-5 rounded-2xl border border-[#dce6df] bg-white p-5 text-sm text-zinc-600">Masa akses galeri acara ini sudah berakhir.</p>;
-  if (!photos.length) return <div className="mt-5 rounded-2xl border border-dashed border-[#b7c9bb] bg-white px-6 py-12 text-center"><p aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-[#edf3ee] text-xl text-[#315b43]">✦</p><p className="mt-4 font-serif text-xl text-zinc-900">Momen pertama menunggu</p><p className="mt-2 text-sm text-zinc-600">Ambil atau pilih foto untuk membuka album kenangan bersama.</p></div>;
-  return <><div className="mt-5 grid grid-cols-1 items-start gap-3">{photos.map((photo, index) => <button key={photo.id} type="button" onClick={() => setSelected(photo)} onKeyDown={(event) => openPhoto(event, photo)} aria-label={`Lihat foto ${index + 1} ukuran penuh`} className="group relative block h-fit w-full min-w-0 overflow-hidden rounded-[1.15rem] border border-white/80 bg-[#e8eee9] text-left shadow-[0_5px_18px_rgba(49,91,67,.09)] transition duration-300 hover:-translate-y-0.5 hover:shadow-[0_12px_28px_rgba(49,91,67,.16)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#42634d]"><img src={`/api/guest/events/${slug}/photos?id=${encodeURIComponent(photo.id)}`} alt={`Foto acara, ${new Date(photo.created_at).toLocaleDateString("id-ID", { dateStyle: "medium" })}`} loading={index < 4 ? "eager" : "lazy"} className="block h-auto w-full rounded-[1.15rem] transition duration-500 ease-out group-hover:scale-[1.025]"/><span aria-hidden="true" className="pointer-events-none absolute inset-0 rounded-[1.15rem] bg-gradient-to-t from-[#17281d]/45 via-transparent to-white/5 opacity-60 transition-opacity group-hover:opacity-100"/><span className="absolute inset-x-0 bottom-0 px-3 pb-3 pt-8 text-[11px] font-medium text-white drop-shadow-sm">{new Date(photo.created_at).toLocaleDateString("id-ID", { day: "numeric", month: "short" })}</span><span aria-hidden="true" className="absolute right-2 top-2 grid size-7 place-items-center rounded-full border border-white/50 bg-white/65 text-xs text-[#315b43] opacity-0 backdrop-blur-sm transition-opacity group-hover:opacity-100">↗</span></button>)}</div><div ref={sentinel} className="h-12" aria-live="polite">{loading ? <p className="pt-3 text-center text-xs text-zinc-500">Memuat kenangan…</p> : !hasMore ? <p className="pt-3 text-center text-xs text-zinc-500">Anda sudah melihat semua foto.</p> : null}</div>{selected && <div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) setSelected(null); }} className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/85 p-3 backdrop-blur-sm sm:p-8"><section role="dialog" aria-modal="true" aria-label="Foto ukuran penuh" className="relative flex max-h-[92dvh] w-full max-w-5xl flex-col items-center"><button type="button" autoFocus onClick={() => setSelected(null)} aria-label="Tutup foto" className="absolute -right-1 -top-12 z-10 grid size-11 place-items-center rounded-full border border-white/30 bg-white/10 text-2xl text-white hover:bg-white/20 focus-visible:outline-2 focus-visible:outline-white">×</button><img src={`/api/guest/events/${slug}/photos?id=${encodeURIComponent(selected.id)}`} alt={`Foto acara, ${new Date(selected.created_at).toLocaleDateString("id-ID", { dateStyle: "full" })}`} className="max-h-[82dvh] w-auto max-w-full rounded-xl object-contain shadow-2xl"/><p className="mt-3 text-xs text-white/80">{new Date(selected.created_at).toLocaleDateString("id-ID", { dateStyle: "full" })}</p></section></div>}</>;
+  const newButton = newCount > 0 && !selected && typeof document !== "undefined" ? createPortal(<button type="button" onClick={showNew} className="guest-pill fixed left-1/2 top-[max(1rem,env(safe-area-inset-top))] z-[110] -translate-x-1/2 border border-white/80 bg-[var(--color-secondary)] px-5 py-3 text-sm font-semibold text-[var(--color-text)] shadow-[0_8px_24px_var(--theme-shadow)]">↓ {newCount} foto terbaru</button>, document.body) : null;
+  const visiblePhotos = filterMine ? photos.filter((photo) => photo.guest_id === guestId) : photos;
+  if (!galleryOpen) return <p className="rounded-2xl bg-[var(--guest-glass)] p-5 text-base text-[var(--color-text)]">Masa akses galeri acara ini sudah berakhir.</p>;
+  return <>{newButton}<div ref={timelineTop} className="scroll-mt-4"/><div role="group" aria-label="Filter foto" className="mb-4 flex rounded-full bg-[var(--color-background)]/60 p-1"><button type="button" aria-pressed={!filterMine} onClick={() => setFilterMine(false)} className={`guest-pill min-h-11 flex-1 px-4 text-sm font-medium ${!filterMine ? "bg-[var(--color-primary)] text-[var(--color-background)]" : "text-[var(--color-text)]"}`}>Semua</button><button type="button" aria-pressed={filterMine} onClick={() => setFilterMine(true)} className={`guest-pill min-h-11 flex-1 px-4 text-sm font-medium ${filterMine ? "bg-[var(--color-primary)] text-[var(--color-background)]" : "text-[var(--color-text)]"}`}>Kenangan dari kamu</button></div>{visiblePhotos.length === 0 ? <div className="rounded-[var(--guest-radius)] bg-[var(--color-background)]/60 px-5 py-12 text-center"><p aria-hidden="true" className="mx-auto grid size-12 place-items-center rounded-full bg-[var(--color-soft)] text-xl text-[var(--color-text)]">✦</p><p className="mt-4 font-serif text-2xl text-[var(--color-text)]">{filterMine && hasMore ? "Mencari kenanganmu..." : filterMine ? "Belum ada fotomu" : "Momen pertama menunggu"}</p><p className="mt-2 text-base text-[var(--color-text)]">{filterMine && hasMore ? "Memuat foto yang kamu bagikan." : filterMine ? "Foto yang kamu bagikan akan muncul di sini." : "Ambil atau pilih foto untuk membuka album kenangan bersama."}</p></div> : <div className="grid grid-cols-1 items-start gap-4">{visiblePhotos.map((photo, index) => <PhotoCard key={photo.id} slug={slug} photo={photo} index={index} onOpen={() => setSelected(photo)} onKeyDown={(event) => openPhoto(event, photo)} />)}</div>}<div ref={sentinel} className="h-12" aria-live="polite">{loading ? <p className="pt-3 text-center text-base text-[var(--color-text)]">Memuat kenangan...</p> : !hasMore ? <p className="pt-3 text-center text-base text-[var(--color-text)]">{filterMine ? "Tidak ada foto lainnya." : "Anda sudah melihat semua foto."}</p> : null}</div>{selected && createPortal(<div role="presentation" onClick={(event) => { if (event.target === event.currentTarget) { setSelected(null); setSelectedImage(null); } }} className="fixed inset-0 z-[100] flex min-h-[100vh] min-h-[100dvh] w-screen items-center justify-center bg-[var(--color-text)]/85 px-3 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm"><section role="dialog" aria-modal="true" aria-label="Foto ukuran penuh" className="relative flex max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-2rem)] w-full max-w-5xl flex-col items-center"><button type="button" autoFocus onClick={closePhoto} aria-label="Tutup foto" className="absolute right-0 top-0 z-10 grid size-11 place-items-center rounded-full border border-white/30 bg-[var(--color-text)]/50 text-2xl text-[var(--color-background)] hover:bg-[var(--color-text)]/70 focus-visible:outline-2 focus-visible:outline-white">×</button>{selectedImage?.id === selected.id && selectedImage.url !== "error" ? <img src={selectedImage.url} alt={`Foto acara, ${new Date(selected.created_at).toLocaleDateString("id-ID", { dateStyle: "full" })}`} className="block h-auto max-h-[calc(100dvh-env(safe-area-inset-top)-env(safe-area-inset-bottom)-6rem)] w-auto max-w-full rounded-xl object-contain shadow-2xl"/> : <p className="py-20 text-base text-[var(--color-background)]">{selectedImage?.id === selected.id && selectedImage.url === "error" ? "Foto tidak dapat dimuat." : "Memuat foto..."}</p>}<p className="mt-3 text-base font-medium text-[var(--color-background)]">Kenangan dari {selected.guests?.name ?? "seorang tamu"}</p><p className="mt-1 text-sm text-[var(--color-background)]/85">{new Date(selected.created_at).toLocaleDateString("id-ID", { dateStyle: "full" })}</p></section></div>, document.body)}</>;
 }

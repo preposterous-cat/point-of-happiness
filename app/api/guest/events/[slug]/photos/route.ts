@@ -36,40 +36,45 @@ async function getR2(endpoint: string, bucket: string, key: string, accessKey: s
 }
 
 export async function GET(request: Request, { params }: { params: Promise<{ slug: string }> }) {
-  const { slug } = await params; const search = new URL(request.url).searchParams; const photoId = search.get("id"); const feed = search.get("feed") === "1";
+  const { slug } = await params; const search = new URL(request.url).searchParams; const photoId = search.get("id"); const feed = search.get("feed") === "1"; const latest = search.get("latest") === "1";
   const token = (await cookies()).get(`guest_session_${slug}`)?.value;
   const url = process.env.SUPABASE_URL, key = process.env.SUPABASE_SERVICE_ROLE_KEY;
   const endpoint = process.env.R2_ENDPOINT, bucket = process.env.R2_BUCKET_NAME, accessKey = process.env.R2_ACCESS_KEY_ID, secret = process.env.R2_SECRET_ACCESS_KEY;
-  if ((!photoId && !feed) || !token || !url || !key || !endpoint || !bucket || !accessKey || !secret) return new Response(null, { status: 404 });
+  if ((!photoId && !feed && !latest) || !token || !url || !key || (photoId && (!endpoint || !bucket || !accessKey || !secret))) return new Response(null, { status: 404 });
   try {
     const sessionHash = createHash("sha256").update(token).digest("hex");
     const sessionResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/guest_sessions?select=event_id,guest_id&token_hash=eq.${sessionHash}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
     const sessions: unknown = sessionResponse.ok ? await sessionResponse.json().catch(() => null) : null;
     const session = Array.isArray(sessions) ? sessions[0] as { event_id?: string; guest_id?: string } | undefined : undefined;
     if (!session?.event_id || !session.guest_id) return new Response(null, { status: 404 });
+    const guestEventResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/events?select=gallery_days_after,event_date&slug=eq.${encodeURIComponent(slug)}&id=eq.${session.event_id}&limit=1`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
+    if (!guestEventResponse.ok) return Response.json({ error: "Layanan acara sedang tidak tersedia." }, { status: 503 });
+    const guestEvents: unknown = await guestEventResponse.json().catch(() => null);
+    const guestEvent = Array.isArray(guestEvents) ? guestEvents[0] as { gallery_days_after?: number; event_date?: string } | undefined : undefined;
+    if (!guestEvent?.event_date || guestEvent.gallery_days_after === undefined) return Response.json({ error: "Acara tidak tersedia." }, { status: 404 });
+    const galleryEnd = new Date(`${guestEvent.event_date}T00:00:00Z`); galleryEnd.setUTCDate(galleryEnd.getUTCDate() + guestEvent.gallery_days_after + 1);
+    if (Date.now() >= galleryEnd.getTime()) return Response.json({ error: "Masa galeri sudah berakhir." }, { status: 410 });
     if (photoId) {
       const rowsResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?select=original_key&event_id=eq.${session.event_id}&id=eq.${encodeURIComponent(photoId)}&status=eq.ready&limit=1`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
       const rows: unknown = rowsResponse.ok ? await rowsResponse.json().catch(() => null) : null;
       const photo = Array.isArray(rows) ? rows[0] as { original_key?: string } | undefined : undefined;
       if (!photo?.original_key || !photo.original_key.startsWith(`events/${session.event_id}/`)) return new Response(null, { status: 404 });
-      const object = await getR2(endpoint, bucket, photo.original_key, accessKey, secret);
+      const object = await getR2(endpoint!, bucket!, photo.original_key, accessKey!, secret!);
       if (!object.ok || !object.body) return new Response(null, { status: 404 });
-      return new Response(object.body, { headers: { "Content-Type": object.headers.get("content-type") ?? "image/webp", "Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff" } });
+      const contentTypes: Record<string, string> = { jpg: "image/jpeg", jpeg: "image/jpeg", png: "image/png", webp: "image/webp" };
+      const contentType = contentTypes[photo.original_key.split(".").pop()?.toLowerCase() ?? ""];
+      if (!contentType) return new Response(null, { status: 415 });
+      const image = await object.arrayBuffer();
+      return new Response(image, { headers: { "Content-Type": contentType, "Content-Length": String(image.byteLength), "Cache-Control": "private, no-cache", "X-Content-Type-Options": "nosniff" } });
     }
     const before = search.get("before"); const beforeId = search.get("beforeId");
-    const guestEventResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/events?select=gallery_days_after,event_date&slug=eq.${encodeURIComponent(slug)}&id=eq.${session.event_id}&limit=1`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
-    const guestEvents: unknown = guestEventResponse.ok ? await guestEventResponse.json().catch(() => null) : null;
-    const guestEvent = Array.isArray(guestEvents) ? guestEvents[0] as { gallery_days_after?: number; event_date?: string } | undefined : undefined;
-    if (!guestEvent?.event_date || guestEvent.gallery_days_after === undefined) return Response.json({ error: "Acara tidak tersedia." }, { status: 404 });
-    const galleryEnd = new Date(`${guestEvent.event_date}T00:00:00Z`); galleryEnd.setUTCDate(galleryEnd.getUTCDate() + guestEvent.gallery_days_after + 1);
-    if (Date.now() >= galleryEnd.getTime()) return Response.json({ error: "Masa galeri sudah berakhir." }, { status: 410 });
-    const photoParams = new URLSearchParams({ select: "id,created_at", event_id: `eq.${session.event_id}`, status: "eq.ready", order: "created_at.desc,id.desc", limit: "21" });
+    const photoParams = new URLSearchParams({ select: "id,guest_id,created_at,guests(name)", event_id: `eq.${session.event_id}`, status: "eq.ready", order: "created_at.desc,id.desc", limit: latest ? "100" : "21" });
     if (before && beforeId) photoParams.set("or", `(created_at.lt.${before},and(created_at.eq.${before},id.lt.${beforeId}))`);
     const rowsResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?${photoParams}`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
     const rows: unknown = rowsResponse.ok ? await rowsResponse.json().catch(() => null) : null;
     if (!Array.isArray(rows)) return Response.json({ error: "Feed tidak tersedia." }, { status: 503 });
-    const photos = rows.slice(0, 20) as Array<{ id: string; created_at: string }>;
-    return Response.json({ photos, hasMore: rows.length > 20 }, { headers: { "Cache-Control": "private, no-store" } });
+    const photos = rows.slice(0, latest ? 100 : 20) as Array<{ id: string; guest_id: string; created_at: string; guests: { name: string } | null }>;
+    return Response.json({ photos, hasMore: !latest && rows.length > 20 }, { headers: { "Cache-Control": "private, no-store" } });
   } catch { return new Response(null, { status: 503 }); }
 }
 

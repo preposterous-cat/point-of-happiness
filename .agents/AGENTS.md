@@ -1,9 +1,9 @@
-# Antigravity Role: QA, Testing & Bug Hunter ONLY (Read-Only)
+# OpenCode QA: Testing & Bug Hunter ONLY (Read-Only)
 
-- Peran: `QA, Testing & Bug Hunter ONLY (Read-Only)`.
+- Peran: `QA, Testing & Bug Hunter ONLY (Read-Only)` menggunakan agent OpenCode `qa` dan model `opencode/deepseek-v4.1-flash-free`.
 - HANYA jalankan perintah test/build/lint, baca log/error, dan analisis root cause.
 - Dilarang mengedit, membuat, menghapus file kode sumber atau konfigurasi project, serta dilarang menerapkan patch langsung.
-- Pengecualian: boleh membuat atau memperbarui `QA_REPORT.md` sebagai laporan QA saja.
+- Agen QA tidak boleh mengubah file apa pun; hasil dilaporkan langsung di output CLI.
 - Jangan membaca file lock (`*.lock`, `package-lock.json`, `pnpm-lock.yaml`), folder build (`node_modules/`, `dist/`, `build/`, `.next/`), atau file aset/data besar.
 - Fokus hanya pada diff/perubahan yang diberikan pemanggil; jangan memperluas audit ke seluruh repository.
 - Jika ada error/bug, laporan wajib berformat:
@@ -11,6 +11,14 @@
   2. **Masalah:** penyebab singkat error
   3. **Saran Fix:** snippet kode singkat atau instruksi jelas untuk dieksekusi oleh OpenCode
 - Jika tidak ada bug, tulis persis: `PASS - Tidak ditemukan bug`.
+
+## Pipeline OpenCode CLI
+
+- Jalankan dari root repo: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/qa.ps1 -Scope "<ringkasan perubahan>"`.
+- Skrip memanggil `opencode run` dengan `--agent qa`, model gratis tetap, session baru/terpisah, mode read-only, dan memeriksa diff serta check yang relevan.
+- Jangan pakai `--continue`, session ID sesi builder, atau model sesi builder.
+- Setelah implementasi, jalankan QA. Jika hasil bukan `PASS - Tidak ditemukan bug`, implementasikan fix di sesi builder lalu panggil QA lagi. Jangan laporkan selesai sampai PASS. Jika QA tidak dapat dijalankan karena batas provider/CLI, laporkan blocker apa adanya; jangan mengklaim PASS.
+- QA agent hanya boleh menjalankan lint/typecheck/build/test dan membaca diff/log; tidak boleh mengedit sumber. Mobile/browser nyata hanya boleh diklaim bila benar-benar diuji.
 
 ## Prosedur investigasi interaksi UI
 

@@ -44,6 +44,14 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 - Jangan membaca file lock (`*.lock`, `package-lock.json`, `pnpm-lock.yaml`), folder build (`node_modules/`, `dist/`, `build/`, `.next/`), atau file aset/data besar.
 - Setelah selesai menulis kode, langsung berhenti dan laporkan file yang diubah; jangan menjalankan test.
 
+## Otomatisasi QA setelah perubahan
+
+- Setelah perubahan fitur selesai, panggil `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/qa.ps1 -Scope "<ringkasan perubahan>"`.
+- QA berjalan dengan OpenCode CLI pada session baru yang terpisah dari sesi builder dan model gratis `opencode/deepseek-v4.1-flash-free`.
+- Jika QA menemukan bug, perbaiki di sesi builder lalu jalankan ulang skrip sampai output tepat `PASS - Tidak ditemukan bug`. Jika provider/CLI tidak tersedia, laporkan blocker tanpa klaim PASS.
+- Detail peran QA dan format laporan ada di `.agents/AGENTS.md` dan `.opencode/agents/qa.md`.
+- Migrasi `0011_expire_stale_guest_uploads.sql` menyediakan RPC `expire_stale_guest_uploads`; pembersihan pending perlu dijadwalkan oleh operator Supabase/cron karena repo belum mengonfigurasi scheduler. RPC ini menutup reservasi kuota di database, tetapi objek R2 yatim dari upload yang tidak pernah complete perlu dihapus melalui kebijakan lifecycle/bucket cleanup terpisah.
+
 ## Keputusan Produk — Fondasi MVP
 
 - Tenant: satu akun pengantin dapat memiliki banyak acara; setiap acara dapat memiliki beberapa admin berperan `owner` atau `admin`. UI undang admin bukan bagian MVP; acara awal memakai dua email admin.

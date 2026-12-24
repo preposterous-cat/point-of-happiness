@@ -37,12 +37,17 @@ export default async function EventPage({
   const guestSession = guestToken ? await supabaseRest<{ event_id: string }>(`guest_sessions?select=event_id&token_hash=eq.${createHash("sha256").update(guestToken).digest("hex")}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`) : null;
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-4 px-6 py-16">
-      <p className="text-sm font-medium uppercase tracking-[0.2em] text-zinc-500">Point of Happiness</p>
-      <h1 className="break-words text-4xl font-semibold tracking-tight">{event.name}</h1>
-      <p className="text-zinc-600">{new Date(`${event.event_date}T12:00:00`).toLocaleDateString("id-ID", { dateStyle: "long" })}</p>
-      <p className="mt-4 text-zinc-700">Masukkan nama untuk bergabung ke album dan mengunggah foto.</p>
-      <GuestEntry slug={slug} token={token} hasSession={guestSession?.event_id === event.id} />
+    <main className="guest-page guest-entry-page relative flex min-h-[100svh] items-center justify-center overflow-hidden px-5 py-10">
+      <div aria-hidden="true" className="guest-dome"/><div aria-hidden="true" className="guest-light -right-16 top-24 size-56"/><div aria-hidden="true" className="guest-light -left-16 bottom-10 size-52"/>
+      <section className="guest-glass relative w-full max-w-md rounded-[var(--guest-radius)] p-6 sm:p-9">
+        <div className="mb-8 flex items-center justify-between"><span className="text-xs font-medium tracking-[.18em] text-[var(--color-text)]">POINT OF HAPPINESS</span><span aria-hidden="true" className="grid size-11 place-items-center rounded-full border border-white/80 bg-[var(--color-background)]/70 text-lg text-[var(--color-text)]">♡</span></div>
+        <p className="text-center text-sm font-medium text-[var(--color-text)]">Anda diundang ke</p>
+        <h1 className="mt-3 break-words text-center text-[clamp(2.5rem,10vw,3.5rem)] leading-[.96] tracking-tight text-[var(--color-text)]">{event.name}</h1>
+        <div className="guest-glass guest-pill mx-auto mt-6 flex min-h-11 w-fit items-center gap-2 px-4 text-sm text-[var(--color-text)]"><span aria-hidden="true">◷</span><time dateTime={event.event_date}>{new Date(`${event.event_date}T12:00:00`).toLocaleDateString("id-ID", { dateStyle: "long" })}</time></div>
+        <div className="my-7 h-px bg-[var(--color-secondary)]/50" />
+        <GuestEntry slug={slug} token={token} hasSession={guestSession?.event_id === event.id} />
+        <p className="mt-6 text-center text-base leading-relaxed text-[var(--color-text)]">Bagikan momen indahmu. Foto hanya terlihat di album acara ini.</p>
+      </section>
     </main>
   );
 }
