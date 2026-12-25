@@ -8,6 +8,9 @@ const nextConfig: NextConfig = {
   },
   cacheComponents: true,
   partialPrefetching: true,
+  images: {
+    remotePatterns: [{ protocol: "https", hostname: "images.pexels.com", pathname: "/photos/**" }],
+  },
   async headers() {
     return [{ source: "/e/:path*", headers: [{ key: "Referrer-Policy", value: "no-referrer" }] }];
   },
