@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { currentAdmin } from "@/lib/auth/admin";
-import { isSameOrigin } from "@/lib/http/same-origin";
+import { appOrigin, isSameOrigin } from "@/lib/http/same-origin";
 import { encryptQrToken } from "@/lib/qr-token";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -26,7 +26,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const rows: unknown = await update.json().catch(() => null);
     if (!Array.isArray(rows)) return Response.json({ error: "Respons pembaruan QR tidak valid." }, { status: 502 });
     if (!rows.length) return Response.json({ error: "Acara tidak ditemukan." }, { status: 404 });
-    return Response.json({ token }, { headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+    return Response.json({ token, origin: appOrigin(request) }, { headers: { "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
   } catch {
     return Response.json({ error: "Layanan acara tidak tersedia." }, { status: 503 });
   }

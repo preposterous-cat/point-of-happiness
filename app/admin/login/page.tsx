@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 
@@ -26,7 +25,6 @@ function EyeIcon({ open }: { open: boolean }) {
 }
 
 export default function AdminLoginPage() {
-  const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
@@ -48,8 +46,8 @@ export default function AdminLoginPage() {
         setError(result?.error ?? "Login gagal.");
         return;
       }
-      router.replace("/admin");
-      router.refresh();
+      // Full navigation clears the client router cache, which can hold a stale redirect to /admin/login from an expired session.
+      window.location.replace("/admin");
     } catch {
       setError("Koneksi bermasalah. Silakan coba lagi.");
     } finally {

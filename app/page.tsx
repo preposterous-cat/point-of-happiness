@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ContactForm } from "./landing/contact-form";
 import { albumPhotos, eventTypes, heroPhotos, photoUrl, type Photo } from "./landing/data";
 import { LandingMotion } from "./landing/landing-motion";
+import { MobileRadialNav } from "./landing/mobile-radial-nav";
 
 const container = "mx-auto w-full max-w-6xl px-5 sm:px-8";
 const navLinks = [
@@ -131,7 +132,7 @@ export default function Home() {
         <div className={`${container} flex min-h-16 items-center justify-between gap-4 py-2`}>
           <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 font-serif text-lg leading-none sm:text-xl" aria-label="Point of Happiness, beranda">
             <Image src="/logo-point-of-happiness.svg" alt="" width={40} height={40} className="size-10 shrink-0" />
-            <span className="hidden sm:inline">Point of Happiness</span>
+            <span>Point of Happiness</span>
           </Link>
 
           <nav aria-label="Navigasi utama" className="hidden items-center gap-1 lg:flex">
@@ -146,27 +147,14 @@ export default function Home() {
             ))}
           </nav>
 
-        <div className="flex items-center gap-2">
+        <div className="hidden items-center gap-2 lg:flex">
           <Cta href="/admin">Buat album</Cta>
         </div>
         </div>
-        <nav aria-label="Navigasi seluler" className="overflow-x-auto px-5 pb-2 [scrollbar-width:none] sm:px-8 lg:hidden">
-          <div className="flex w-max gap-1">
-            {navLinks.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                className="inline-flex min-h-11 shrink-0 items-center rounded-full px-3.5 text-sm font-medium text-[var(--color-text)] hover:bg-[var(--color-soft)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-focus)]"
-              >
-                {link.label}
-              </a>
-            ))}
-          </div>
-        </nav>
       </header>
 
       <main>
-        <section data-hero className="relative overflow-hidden bg-[var(--color-background)]">
+        <section id="top" data-hero className="relative overflow-hidden bg-[var(--color-background)]">
           <div aria-hidden="true" className="pointer-events-none absolute -left-24 top-24 size-72 rounded-full border border-[var(--color-secondary)]/60" />
           <div aria-hidden="true" className="pointer-events-none absolute right-[-6rem] top-[-5rem] size-80 rounded-full bg-[var(--color-soft)]" />
           <div className={`${container} relative pb-16 pt-12 md:pb-24 md:pt-20`}>
@@ -482,7 +470,7 @@ export default function Home() {
         </section>
       </main>
 
-      <footer className="bg-[var(--color-background)] py-10">
+      <footer className="bg-[var(--color-background)] pb-28 pt-10 lg:py-10">
         <div className={`${container} flex flex-col gap-8 md:flex-row md:justify-between`}>
           <div className="max-w-xs">
             <Link href="/" className="inline-flex min-h-11 items-center gap-2.5 font-serif text-xl leading-none">
@@ -514,6 +502,8 @@ export default function Home() {
           <p>© 2026 Point of Happiness.</p>
         </div>
       </footer>
+
+      <MobileRadialNav />
     </div>
   );
 }

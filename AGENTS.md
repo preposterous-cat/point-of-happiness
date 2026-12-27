@@ -47,7 +47,7 @@ Before the final response, run one reporting pass. If candidates remain, run `np
 ## Otomatisasi QA setelah perubahan
 
 - Setelah perubahan fitur selesai, panggil `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/qa.ps1 -Scope "<ringkasan perubahan>"`.
-- QA berjalan dengan OpenCode CLI pada session baru yang terpisah dari sesi builder dan model gratis `opencode/deepseek-v4.1-flash-free`.
+- QA berjalan dengan OpenCode CLI pada session baru yang terpisah dari sesi builder dan model `naraya/mistral-5-0-nano` (mistral-5-0-nano by NaraRouter).
 - Jika QA menemukan bug, perbaiki di sesi builder lalu jalankan ulang skrip sampai output tepat `PASS - Tidak ditemukan bug`. Jika provider/CLI tidak tersedia, laporkan blocker tanpa klaim PASS.
 - Detail peran QA dan format laporan ada di `.agents/AGENTS.md` dan `.opencode/agents/qa.md`.
 - Migrasi `0011_expire_stale_guest_uploads.sql` menyediakan RPC `expire_stale_guest_uploads`; pembersihan pending perlu dijadwalkan oleh operator Supabase/cron karena repo belum mengonfigurasi scheduler. RPC ini menutup reservasi kuota di database, tetapi objek R2 yatim dari upload yang tidak pernah complete perlu dihapus melalui kebijakan lifecycle/bucket cleanup terpisah.

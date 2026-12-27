@@ -1,7 +1,7 @@
 ---
 description: Read-only QA and bug hunting for current changes
 mode: primary
-model: opencode/deepseek-v4.1-flash-free
+model: naraya/mistral-5-0-nano
 permissions:
   - action: "*"
     resource: "*"
@@ -22,7 +22,16 @@ permissions:
     resource: "git diff"
     effect: allow
   - action: shell
+    resource: "git diff --stat"
+    effect: allow
+  - action: shell
+    resource: "git diff -- *"
+    effect: allow
+  - action: shell
     resource: "git status"
+    effect: allow
+  - action: shell
+    resource: "git status --short"
     effect: allow
   - action: shell
     resource: "git log --oneline -5"
@@ -38,6 +47,9 @@ permissions:
     effect: allow
   - action: shell
     resource: "npx --no-install tsc --noEmit"
+    effect: allow
+  - action: shell
+    resource: "npx tsc --noEmit"
     effect: allow
   - action: shell
     resource: "opencode debug *"
