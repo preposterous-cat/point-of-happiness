@@ -116,15 +116,14 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     }
     reservedPhoto = { id, eventId: session.event_id, originalKey, uploaded: true };
     await putR2(endpoint, bucket, originalKey, accessKey, secret, bytes, file.type);
-    const ready = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=eq.${id}&event_id=eq.${session.event_id}&status=eq.pending`, { method: "PATCH", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ status: "ready" }), cache: "no-store" });
-    const published: unknown = ready.ok ? await ready.json().catch(() => null) : null;
-    if (!Array.isArray(published) || published.length !== 1) throw new Error("Could not publish uploaded photo");
+    const ready = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/publish_guest_photo`, { method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: id, event_id: session.event_id, guest_id: session.guest_id, original_path: originalKey, thumbnail_path: thumbnailKey }), cache: "no-store" });
+    if (!ready.ok) throw new Error("Could not publish uploaded photo");
     return Response.json({ ok: true }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch {
     if (reservedPhoto) {
-      const rollback = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=eq.${reservedPhoto.id}&event_id=eq.${reservedPhoto.eventId}&status=eq.pending`, { method: "PATCH", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ status: "deleted" }), cache: "no-store" }).catch(() => null);
-      const rolledBack: unknown = rollback?.ok ? await rollback.json().catch(() => null) : null;
-      if (reservedPhoto.uploaded && Array.isArray(rolledBack) && rolledBack.length === 1) await deleteR2(endpoint, bucket, reservedPhoto.originalKey, accessKey, secret).catch(() => undefined);
+      const rollback = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/delete_photo_release_quota`, { method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: reservedPhoto.id }), cache: "no-store" }).catch(() => null);
+      const rolledBack = rollback?.ok ? await rollback.json().catch(() => null) as { changed?: boolean } | null : null;
+      if (reservedPhoto.uploaded && rolledBack?.changed) await deleteR2(endpoint, bucket, reservedPhoto.originalKey, accessKey, secret).catch(() => undefined);
     }
     return Response.json({ error: "Upload gagal. Silakan coba lagi." }, { status: 503 });
   }

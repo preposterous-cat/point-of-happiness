@@ -35,15 +35,11 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     if (!eventResponse.ok) return new Response(null, { status: 503 });
     const events: unknown = await eventResponse.json().catch(() => null);
     if (!Array.isArray(events) || events.length !== 1) return new Response(null, { status: 403 });
-    const rowResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?select=original_key&id=eq.${encodeURIComponent(body.id)}&event_id=eq.${eventId}&guest_id=eq.${session.guest_id}&status=eq.pending&limit=1`, { headers: { apikey: key, Authorization: `Bearer ${key}` }, cache: "no-store" });
-    if (!rowResponse.ok) return new Response(null, { status: 503 });
-    const rows: unknown = await rowResponse.json().catch(() => null);
-    const objectKey = Array.isArray(rows) ? (rows[0] as { original_key?: string } | undefined)?.original_key : undefined;
-    if (!objectKey || !objectKey.startsWith(`events/${eventId}/`)) return new Response(null, { status: 404 });
-    const deleted = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=eq.${encodeURIComponent(body.id)}&event_id=eq.${eventId}&guest_id=eq.${session.guest_id}&status=eq.pending`, { method: "PATCH", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ status: "deleted" }), cache: "no-store" });
-    const changed: unknown = deleted.ok ? await deleted.json().catch(() => null) : null;
-    if (!Array.isArray(changed)) return new Response(null, { status: 503 });
-    if (changed.length === 1) await deleteR2(objectKey).catch(() => undefined);
+    const deleted = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/cancel_guest_photo`, { method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ session_hash: hash, photo_id: body.id }), cache: "no-store" });
+    if (!deleted.ok) return new Response(null, { status: 503 });
+    const result = await deleted.json().catch(() => null) as { changed?: boolean; original_path?: string; thumbnail_path?: string } | null;
+    if (!result?.changed) return new Response(null, { status: 409 });
+    if (result?.changed) { if (result.original_path) await deleteR2(result.original_path).catch(() => undefined); if (result.thumbnail_path && result.thumbnail_path !== result.original_path) await deleteR2(result.thumbnail_path).catch(() => undefined); }
     return new Response(null, { status: 204 });
   } catch { return new Response(null, { status: 503 }); }
 }

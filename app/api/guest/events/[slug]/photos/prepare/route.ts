@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { isSameOrigin } from "@/lib/http/same-origin";
 import { createR2UploadUrl } from "@/lib/r2-upload-url";
@@ -9,9 +9,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   if (!isSameOrigin(request)) return Response.json({ error: "Permintaan tidak diizinkan." }, { status: 403 });
   const { slug } = await params;
   const token = (await cookies()).get(`guest_session_${slug}`)?.value;
-  const data = await request.json().catch(() => null) as { type?: string; size?: number } | null;
+  const data = await request.json().catch(() => null) as { id?: string; type?: string; size?: number; thumbnailType?: string; thumbnailSize?: number } | null;
   if (!token) return Response.json({ error: "Sesi tamu berakhir. Buka kembali tautan QR." }, { status: 401 });
-  if (!data || !data.type || !Object.hasOwn(allowedTypes, data.type) || !Number.isSafeInteger(data.size) || data.size! < 1 || data.size! > 10 * 1024 * 1024) return Response.json({ error: "Pilih JPG, PNG, atau WebP maksimal 10 MB." }, { status: 400 });
+  if (!data || !data.id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(data.id) || !data.type || !Object.hasOwn(allowedTypes, data.type) || !Number.isSafeInteger(data.size) || data.size! < 1 || data.size! > 10 * 1024 * 1024 || data.thumbnailType !== "image/jpeg" || !Number.isSafeInteger(data.thumbnailSize) || data.thumbnailSize! < 1 || data.thumbnailSize! > 2 * 1024 * 1024) return Response.json({ error: "Data foto tidak valid." }, { status: 400 });
   const url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return Response.json({ error: "Layanan upload belum tersedia." }, { status: 503 });
   const sessionHash = createHash("sha256").update(token).digest("hex");
@@ -26,19 +26,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     if (!eventResponse.ok) return Response.json({ error: "Layanan acara sedang tidak tersedia." }, { status: 503 });
     const events: unknown = await eventResponse.json().catch(() => null);
     if (!Array.isArray(events) || events.length !== 1) return Response.json({ error: "Sesi tidak sesuai dengan acara." }, { status: 403 });
-    const id = randomUUID();
+    const id = data.id;
     const objectKey = `events/${session.event_id}/${id}.${allowedTypes[data.type]}`;
-    const reservation = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/reserve_guest_photo`, { method: "POST", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ session_hash: sessionHash, photo_id: id, original_path: objectKey, thumbnail_path: objectKey }), cache: "no-store" });
+    const thumbnailKey = `events/${session.event_id}/${id}.thumb.jpg`;
+    const reservation = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/reserve_guest_photo`, { method: "POST", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ session_hash: sessionHash, photo_id: id, original_path: objectKey, thumbnail_path: thumbnailKey }), cache: "no-store" });
     if (!reservation.ok) {
       const error = await reservation.json().catch(() => null) as { code?: string } | null;
       if (reservation.status >= 500) return Response.json({ error: "Layanan upload sedang tidak tersedia." }, { status: 503 });
-      return Response.json({ error: error?.code === "23514" ? "Kuota foto acara atau tamu sudah tercapai." : error?.code === "22023" ? "Masa upload acara sudah berakhir." : "Sesi tamu tidak valid." }, { status: error?.code === "23514" ? 409 : error?.code === "22023" ? 410 : 401 });
+      return Response.json({ error: error?.code === "23514" ? "Kuota foto acara atau tamu sudah tercapai." : error?.code === "22023" ? "Masa upload acara sudah berakhir." : error?.code === "23505" ? "ID foto sudah digunakan. Coba pilih foto lagi." : "Sesi tamu tidak valid." }, { status: error?.code === "23514" ? 409 : error?.code === "22023" ? 410 : error?.code === "23505" ? 409 : 401 });
     }
     reservationId = id;
+    const reservationData = await reservation.json().catch(() => null) as { remaining?: number; status?: string; original_path?: string; thumbnail_path?: string } | null;
+    if (reservationData?.status === "ready") {
+      if (reservationData.original_path !== objectKey || reservationData.thumbnail_path !== thumbnailKey) return Response.json({ error: "Reservasi foto tidak sesuai." }, { status: 409 });
+      return Response.json({ id, key: objectKey, type: data.type, size: data.size, thumbnailKey, thumbnailType: data.thumbnailType, thumbnailSize: data.thumbnailSize, ready: true, remaining: reservationData.remaining }, { headers: { "Cache-Control": "no-store" } });
+    }
     const uploadUrl = createR2UploadUrl(objectKey, data.type, data.size!);
-    return Response.json({ id, key: objectKey, uploadUrl, type: data.type, size: data.size }, { headers: { "Cache-Control": "no-store" } });
+    const thumbnailUploadUrl = createR2UploadUrl(thumbnailKey, data.thumbnailType, data.thumbnailSize!);
+    return Response.json({ id, key: objectKey, uploadUrl, type: data.type, size: data.size, thumbnailKey, thumbnailUploadUrl, thumbnailType: data.thumbnailType, thumbnailSize: data.thumbnailSize, remaining: reservationData?.remaining }, { headers: { "Cache-Control": "no-store" } });
   } catch {
-    if (reservationId) await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=eq.${reservationId}&status=eq.pending`, { method: "PATCH", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ status: "deleted" }), cache: "no-store" }).catch(() => undefined);
+    if (reservationId) await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/delete_photo_release_quota`, { method: "POST", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: reservationId }), cache: "no-store" }).catch(() => undefined);
     return Response.json({ error: "Upload belum dapat disiapkan. Silakan coba lagi." }, { status: 503 });
   }
 }

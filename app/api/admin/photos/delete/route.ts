@@ -28,21 +28,20 @@ export async function POST(request: Request) {
     if (rows.some((row) => !allowed.has(row.event_id))) return Response.json({ error: "Akses acara ditolak." }, { status: 403 });
     // Idempoten: ID yang sudah berstatus deleted dianggap sukses agar retry setelah gagal jaringan tidak macet.
     const alreadyDeleted = rows.filter((row) => row.status === "deleted").map((row) => row.id);
-    const active = rows.filter((row) => row.status !== "deleted");
-    if (!active.length) return Response.json({ deleted: alreadyDeleted }, { headers: { "Cache-Control": "no-store" } });
-    const response = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=in.(${active.map((row) => row.id).join(",")})&status=in.(ready,hidden)`, {
-      method: "PATCH",
-      headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify({ status: "deleted" }),
-      cache: "no-store",
-    });
-    if (!response.ok) return Response.json({ error: "Gagal menghapus foto." }, { status: 502 });
-    const updated: unknown = await response.json().catch(() => null);
-    if (!Array.isArray(updated)) return Response.json({ error: "Respons hapus tidak valid." }, { status: 502 });
-    // shortcut: hapus objek R2 best-effort setelah status DB berubah; sisa objek yatim dibersihkan kebijakan lifecycle bucket.
-    const keys = [...new Set(active.flatMap((row) => [row.original_key, row.thumbnail_key]).filter((value) => value && value.startsWith("events/")))];
+    const active = rows.filter((row) => row.status === "ready" || row.status === "hidden");
+    const ignored = rows.filter((row) => row.status !== "deleted" && row.status !== "ready" && row.status !== "hidden");
+    if (!active.length) return Response.json({ deleted: alreadyDeleted, skipped: ignored.map((row) => row.id) }, { headers: { "Cache-Control": "no-store" } });
+    const results = await Promise.all(active.map(async (row) => {
+      try {
+        const response = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/admin_delete_photo_release_quota`, { method: "POST", headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: row.id }), cache: "no-store" });
+        return { row, result: response.ok ? await response.json().catch(() => null) as { changed?: boolean; original_path?: string; thumbnail_path?: string } | null : null };
+      } catch { return { row, result: null }; }
+    }));
+    const keys = [...new Set(results.flatMap(({ result }) => [result?.original_path, result?.thumbnail_path]).filter((value): value is string => Boolean(value?.startsWith("events/"))))];
     await Promise.allSettled(keys.map((value) => deleteR2Object(value)));
-    return Response.json({ deleted: [...updated.map((row) => (row as { id: string }).id), ...alreadyDeleted] }, { headers: { "Cache-Control": "no-store" } });
+    const deleted = results.filter(({ result }) => result?.changed).map(({ row }) => row.id);
+    if (results.some(({ result }) => result === null)) return Response.json({ error: "Sebagian foto gagal dihapus.", deleted: [...deleted, ...alreadyDeleted], skipped: ignored.map((row) => row.id) }, { status: 502 });
+    return Response.json({ deleted: [...deleted, ...alreadyDeleted], skipped: ignored.map((row) => row.id) }, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json({ error: "Hapus foto gagal. Silakan coba lagi." }, { status: 503 });
   }

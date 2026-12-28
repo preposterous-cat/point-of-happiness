@@ -420,6 +420,7 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
         if (ids.length > batchSize) setMessage(`Menghapus bagian ${index / batchSize + 1} dari ${Math.ceil(ids.length / batchSize)}...`);
         const response = await fetch("/api/admin/photos/delete", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: part }) });
         const result = (await response.json().catch(() => null)) as { deleted?: string[]; error?: string } | null;
+        if (Array.isArray(result?.deleted)) for (const id of result.deleted) removed.add(id);
         if (!response.ok || !Array.isArray(result?.deleted)) {
           if (removed.size) applyRemoved();
           void refreshSummary(eventId);

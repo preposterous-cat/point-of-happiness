@@ -34,8 +34,8 @@ async function verifyImage(key: string, type: string, size: number) {
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   if (!isSameOrigin(request)) return Response.json({ error: "Permintaan tidak diizinkan." }, { status: 403 });
   const { slug } = await params; const token = (await cookies()).get(`guest_session_${slug}`)?.value;
-  const body = await request.json().catch(() => null) as { id?: string; key?: string; type?: string; size?: number } | null;
-  if (!token || !body?.id || !body.key || !body.type || !Number.isSafeInteger(body.size) || body.size! < 1 || body.size! > 10 * 1024 * 1024) return Response.json({ error: "Data upload tidak valid." }, { status: 400 });
+  const body = await request.json().catch(() => null) as { id?: string; key?: string; type?: string; size?: number; thumbnailKey?: string; thumbnailType?: string; thumbnailSize?: number } | null;
+  if (!token || !body?.id || !body.key || !body.type || !body.thumbnailKey || body.thumbnailType !== "image/jpeg" || !Number.isSafeInteger(body.size) || body.size! < 1 || body.size! > 10 * 1024 * 1024 || !Number.isSafeInteger(body.thumbnailSize) || body.thumbnailSize! < 1 || body.thumbnailSize! > 2 * 1024 * 1024) return Response.json({ error: "Data upload tidak valid." }, { status: 400 });
   const url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return Response.json({ error: "Layanan upload belum tersedia." }, { status: 503 });
   try {
@@ -44,22 +44,39 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     if (!sessionsResponse.ok) return Response.json({ error: "Layanan upload sedang tidak tersedia." }, { status: 503 });
     const sessions: unknown = await sessionsResponse.json().catch(() => null);
     const session = Array.isArray(sessions) ? sessions[0] as { event_id?: string; guest_id?: string } | undefined : undefined;
-    if (!session?.event_id || !session.guest_id || !body.key.startsWith(`events/${session.event_id}/${body.id}.`)) return Response.json({ error: "Foto tidak sesuai dengan sesi acara." }, { status: 403 });
-    const eventResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/events?select=id&slug=eq.${encodeURIComponent(slug)}&id=eq.${session.event_id}&limit=1`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, cache: "no-store" });
-    if (!eventResponse.ok) return Response.json({ error: "Layanan acara sedang tidak tersedia." }, { status: 503 });
-    const events: unknown = await eventResponse.json().catch(() => null);
+    if (!session?.event_id || !session.guest_id || !body.key.startsWith(`events/${session.event_id}/${body.id}.`) || body.thumbnailKey !== `events/${session.event_id}/${body.id}.thumb.jpg`) return Response.json({ error: "Foto tidak sesuai dengan sesi acara." }, { status: 403 });
+    const [eventResponse, rowResponse] = await Promise.all([
+      fetch(`${url.replace(/\/$/, "")}/rest/v1/events?select=id&slug=eq.${encodeURIComponent(slug)}&id=eq.${session.event_id}&limit=1`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, cache: "no-store" }),
+      fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?select=id,original_key,thumbnail_key,status&event_id=eq.${session.event_id}&guest_id=eq.${session.guest_id}&id=eq.${encodeURIComponent(body.id)}&limit=1`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, cache: "no-store" }),
+    ]);
+    if (!eventResponse.ok || !rowResponse.ok) return Response.json({ error: "Layanan upload sedang tidak tersedia." }, { status: 503 });
+    const [events, rows]: [unknown, unknown] = await Promise.all([
+      eventResponse.json().catch(() => null),
+      rowResponse.json().catch(() => null),
+    ]);
     if (!Array.isArray(events) || events.length !== 1) return Response.json({ error: "Sesi tidak sesuai dengan acara." }, { status: 403 });
-    const rowResponse = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?select=id,original_key,status&event_id=eq.${session.event_id}&guest_id=eq.${session.guest_id}&id=eq.${encodeURIComponent(body.id)}&status=eq.pending&limit=1`, { headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}` }, cache: "no-store" });
-    if (!rowResponse.ok) return Response.json({ error: "Layanan upload sedang tidak tersedia." }, { status: 503 });
-    const rows: unknown = await rowResponse.json().catch(() => null);
-    const photo = Array.isArray(rows) ? rows[0] as { original_key?: string } | undefined : undefined;
-    if (photo?.original_key !== body.key) return Response.json({ error: "Upload tidak ditemukan." }, { status: 404 });
-    const object = await headR2(body.key);
+    const photo = Array.isArray(rows) ? rows[0] as { original_key?: string; thumbnail_key?: string; status?: string } | undefined : undefined;
+    if (photo?.original_key !== body.key || photo.thumbnail_key !== body.thumbnailKey) return Response.json({ error: "Upload tidak ditemukan." }, { status: 404 });
+    if (photo.status && photo.status !== "pending" && photo.status !== "ready") return Response.json({ error: "Upload sudah dibatalkan." }, { status: 409 });
+    if (photo.status === "ready") {
+      const ready = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/publish_guest_photo`, { method: "POST", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: body.id, event_id: session.event_id, guest_id: session.guest_id, original_path: body.key, thumbnail_path: body.thumbnailKey }), cache: "no-store" });
+      if (!ready.ok) return Response.json({ error: "Foto belum dapat diterbitkan." }, { status: 503 });
+      const published = await ready.json().catch(() => null) as { remaining?: number } | null;
+      return Response.json({ ok: true, remaining: published?.remaining }, { headers: { "Cache-Control": "no-store" } });
+    }
+    const [object, thumbnailObject] = await Promise.all([headR2(body.key), headR2(body.thumbnailKey)]);
     const size = Number(object.headers.get("content-length"));
-    if (!object.ok || object.headers.get("content-type") !== body.type || size !== body.size || size < 1 || size > 10 * 1024 * 1024 || !await verifyImage(body.key, body.type, size)) return Response.json({ error: "Upload foto ke penyimpanan belum terverifikasi." }, { status: 400 });
-    const ready = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=eq.${encodeURIComponent(body.id)}&event_id=eq.${session.event_id}&guest_id=eq.${session.guest_id}&status=eq.pending`, { method: "PATCH", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json", Prefer: "return=representation" }, body: JSON.stringify({ status: "ready" }), cache: "no-store" });
-    const published: unknown = ready.ok ? await ready.json().catch(() => null) : null;
-    if (!Array.isArray(published) || published.length !== 1) return Response.json({ error: "Foto belum dapat diterbitkan." }, { status: 503 });
-    return Response.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
+    const thumbnailSize = Number(thumbnailObject.headers.get("content-length"));
+    const originalMetadataValid = object.ok && object.headers.get("content-type") === body.type && size === body.size && size >= 1 && size <= 10 * 1024 * 1024;
+    const thumbnailMetadataValid = thumbnailObject.ok && thumbnailObject.headers.get("content-type") === body.thumbnailType && thumbnailSize === body.thumbnailSize && thumbnailSize >= 1 && thumbnailSize <= 2 * 1024 * 1024;
+    const [originalValid, thumbnailValid] = await Promise.all([
+      originalMetadataValid ? verifyImage(body.key, body.type, size) : Promise.resolve(false),
+      thumbnailMetadataValid ? verifyImage(body.thumbnailKey, body.thumbnailType, thumbnailSize) : Promise.resolve(false),
+    ]);
+    if (!originalMetadataValid || !originalValid || !thumbnailMetadataValid || !thumbnailValid) return Response.json({ error: "Upload foto ke penyimpanan belum terverifikasi." }, { status: 400 });
+    const ready = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/publish_guest_photo`, { method: "POST", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: body.id, event_id: session.event_id, guest_id: session.guest_id, original_path: body.key, thumbnail_path: body.thumbnailKey }), cache: "no-store" });
+    if (!ready.ok) return Response.json({ error: "Foto belum dapat diterbitkan." }, { status: 503 });
+    const published = await ready.json().catch(() => null) as { remaining?: number } | null;
+    return Response.json({ ok: true, remaining: published?.remaining }, { headers: { "Cache-Control": "no-store" } });
   } catch { return Response.json({ error: "Upload belum dapat diselesaikan." }, { status: 503 }); }
 }

@@ -8,7 +8,7 @@ import { GuestUploadDock } from "./upload";
 
 export const instant = false;
 
-type Event = { id: string; name: string; event_date: string; max_photos: number; upload_days_after: number; gallery_days_after: number };
+type Event = { id: string; name: string; event_date: string; max_photos: number; default_guest_quota: number; upload_days_after: number; gallery_days_after: number };
 type Photo = { id: string; guest_id: string; created_at: string; guests?: { name: string } | null };
 
 export default async function GuestUploadPage({ params }: { params: Promise<{ slug: string }> }) {
@@ -19,7 +19,7 @@ export default async function GuestUploadPage({ params }: { params: Promise<{ sl
   const hash = createHash("sha256").update(token).digest("hex");
   const session = await supabaseRows<{ event_id: string; guest_id: string }>(`guest_sessions?select=event_id,guest_id&token_hash=eq.${hash}&expires_at=gt.${encodeURIComponent(new Date().toISOString())}&limit=1`);
   if (!session[0]) return <ExpiredSession />;
-  const event = await supabaseRows<Event>(`events?select=id,name,event_date,max_photos,upload_days_after,gallery_days_after&slug=eq.${encodeURIComponent(slug)}&id=eq.${session[0].event_id}&limit=1`);
+  const event = await supabaseRows<Event>(`events?select=id,name,event_date,max_photos,default_guest_quota,upload_days_after,gallery_days_after&slug=eq.${encodeURIComponent(slug)}&id=eq.${session[0].event_id}&limit=1`);
   if (!event[0]) notFound();
   const uploadEndsAt = new Date(`${event[0].event_date}T00:00:00Z`); uploadEndsAt.setUTCDate(uploadEndsAt.getUTCDate() + event[0].upload_days_after);
   const galleryEndsAt = new Date(`${event[0].event_date}T00:00:00Z`); galleryEndsAt.setUTCDate(galleryEndsAt.getUTCDate() + event[0].gallery_days_after);
@@ -28,6 +28,9 @@ export default async function GuestUploadPage({ params }: { params: Promise<{ sl
   const galleryOpen = now.getTime() < galleryEndsAt.getTime() + 86_400_000;
   const photos = galleryOpen ? await supabaseRows<Photo>(`photos?select=id,guest_id,created_at,guests(name)&event_id=eq.${event[0].id}&status=eq.ready&order=created_at.desc,id.desc&limit=20`) : [];
   const totalPhotos = galleryOpen ? await supabaseCount(`photos?select=id&event_id=eq.${event[0].id}&status=eq.ready`) : 0;
+  const guestPhotos = await supabaseCount(`photos?select=id&event_id=eq.${event[0].id}&guest_id=eq.${session[0].guest_id}&status=neq.deleted`);
+  const guest = await supabaseRows<{ quota_override: number | null }>(`guests?select=quota_override&event_id=eq.${event[0].id}&id=eq.${session[0].guest_id}&limit=1`);
+  const remaining = Math.max(0, (guest[0]?.quota_override ?? event[0].default_guest_quota) - guestPhotos);
   return <main className="guest-page guest-album-page relative min-h-screen px-4 pb-40 pt-5 sm:px-6">
     <div aria-hidden="true" className="guest-light -right-12 top-40 size-48"/><div aria-hidden="true" className="guest-light -left-16 top-[28rem] size-56"/>
     <header className="relative z-[1] mx-auto max-w-xl">
@@ -43,7 +46,7 @@ export default async function GuestUploadPage({ params }: { params: Promise<{ sl
       </div>
       <div id="guest-timeline" className="guest-glass rounded-[var(--guest-radius)] p-3"><Timeline key={photos.map((photo) => photo.id).join(",")} slug={slug} guestId={session[0].guest_id} initialPhotos={photos} initialHasMore={totalPhotos > 20} galleryOpen={galleryOpen} /></div>
     </section>
-    <GuestUploadDock slug={slug} open={true} uploadEnabled={uploadOpen} />
+    <GuestUploadDock slug={slug} guestId={session[0].guest_id} open={true} uploadEnabled={uploadOpen} remaining={remaining} />
   </main>;
 }
 
