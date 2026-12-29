@@ -49,7 +49,7 @@ export default async function GuestUploadPage({ params }: { params: Promise<{ sl
     <GuestUploadDock slug={slug} guestId={session[0].guest_id} open={true} uploadEnabled={uploadOpen} remaining={remaining} />
   </main>;
 }
-
 function ExpiredSession() {
   return <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-6 py-16"><h1 className="font-serif text-3xl">Sesi tamu berakhir</h1><p className="mt-3 text-sm leading-6 text-zinc-600">Silakan pindai kembali QR acara untuk memulai sesi baru.</p></main>;
 }
+
