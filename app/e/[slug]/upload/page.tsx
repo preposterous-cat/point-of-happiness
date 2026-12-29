@@ -41,7 +41,7 @@ export default async function GuestUploadPage({ params }: { params: Promise<{ sl
     </header>
     <section className="relative z-[1] mx-auto mt-9 max-w-xl">
       <div className="mb-4 flex items-end justify-between"><div><p className="text-sm font-medium text-[var(--color-text)]">Album bersama</p><h2 className="mt-1 text-3xl leading-none text-[var(--color-text)]">Cerita hari ini</h2></div><span className="rounded-full bg-[var(--color-background)]/65 px-3 py-1.5 text-xs text-[var(--color-text)]">{totalPhotos ? `${totalPhotos.toLocaleString("id-ID")} momen` : "Mulai dari sini"}</span></div>
-      <div id="guest-timeline" className="guest-glass rounded-[var(--guest-radius)] p-3"><Timeline key={photos.map((photo) => photo.id).join(",")} slug={slug} guestId={session[0].guest_id} initialPhotos={photos} initialHasMore={totalPhotos > 20} galleryOpen={galleryOpen} /></div>
+       <div id="guest-timeline" className="rounded-[var(--guest-radius)] bg-white p-3"><Timeline key={photos.map((photo) => photo.id).join(",")} slug={slug} guestId={session[0].guest_id} initialPhotos={photos} initialHasMore={totalPhotos > 20} galleryOpen={galleryOpen} /></div>
     </section>
     <GuestUploadDock slug={slug} guestId={session[0].guest_id} open={true} uploadEnabled={uploadOpen} remaining={remaining} />
   </main>;
