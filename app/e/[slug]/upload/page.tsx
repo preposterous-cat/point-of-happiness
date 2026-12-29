@@ -31,17 +31,19 @@ export default async function GuestUploadPage({ params }: { params: Promise<{ sl
   const guestPhotos = await supabaseCount(`photos?select=id&event_id=eq.${event[0].id}&guest_id=eq.${session[0].guest_id}&status=neq.deleted`);
   const guest = await supabaseRows<{ quota_override: number | null }>(`guests?select=quota_override&event_id=eq.${event[0].id}&id=eq.${session[0].guest_id}&limit=1`);
   const remaining = Math.max(0, (guest[0]?.quota_override ?? event[0].default_guest_quota) - guestPhotos);
-  return <main className="guest-page guest-album-page relative min-h-screen px-4 pb-40 pt-5 sm:px-6">
+  return <main className="guest-page guest-album-page relative min-h-screen overflow-hidden bg-white px-4 pb-40 pt-5 sm:px-6">
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[34rem] bg-cover bg-center sm:h-[38rem]" style={{ backgroundImage: "url('https://images.unsplash.com/photo-1519741497674-611481863552?auto=format&fit=crop&w=1400&q=82')" }} />
+    <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[34rem] bg-gradient-to-b from-[#111111]/85 via-[#292929]/48 to-white sm:h-[38rem]" />
     <div aria-hidden="true" className="guest-light -right-12 top-40 size-48"/><div aria-hidden="true" className="guest-light -left-16 top-[28rem] size-56"/>
-    <header className="relative z-[1] mx-auto max-w-xl">
-      <div className="flex items-center justify-between"><span className="flex items-center gap-3 text-base font-medium text-[var(--color-text)]"><Image src="/logo-point-of-happiness.svg" alt="" width={40} height={40} className="size-10" />Point of Happiness</span><span aria-hidden="true" className="guest-pill grid size-11 place-items-center border border-white/80 bg-[var(--guest-glass)] text-lg text-[var(--color-text)] backdrop-blur-xl">♡</span></div>
-      <h1 className="mt-8 text-center leading-[1.1] tracking-tight text-[var(--color-text)]">{event[0].name}</h1>
-      <p className="mt-3 text-center text-base text-[var(--color-text)]">Momen kecil yang jadi cerita besar.</p>
-      <div className="guest-glass mt-7 flex items-center justify-center gap-2 rounded-full px-4 py-2.5 text-sm text-[var(--color-text)]"><span aria-hidden="true">✦</span>{new Date(`${event[0].event_date}T12:00:00`).toLocaleDateString("id-ID", { dateStyle: "long" })}<span className="text-[var(--color-text)]/50">·</span>{totalPhotos.toLocaleString("id-ID")} momen</div>
+    <header className="relative z-[1] mx-auto max-w-xl px-5 py-5 text-white">
+      <div><div className="flex items-center justify-between"><span className="flex items-center gap-3 text-base font-medium text-white"><Image src="/logo-point-of-happiness.svg" alt="" width={40} height={40} className="size-10" />Point of Happiness</span><span aria-hidden="true" className="guest-pill grid size-11 place-items-center border border-white/50 bg-white/15 text-lg text-white backdrop-blur-xl">♡</span></div>
+      <h1 className="mt-8 text-center leading-[1.1] tracking-tight text-white">{event[0].name}</h1>
+      <p className="mt-3 text-center text-base text-white/85">Momen kecil yang jadi cerita besar.</p>
+      <div className="mt-7 flex items-center justify-center gap-2 rounded-full border border-white/30 bg-[#111111]/15 px-4 py-2.5 text-sm text-white backdrop-blur-sm"><span aria-hidden="true">✦</span>{new Date(`${event[0].event_date}T12:00:00`).toLocaleDateString("id-ID", { dateStyle: "long" })}<span className="text-white/50">·</span>{totalPhotos.toLocaleString("id-ID")} momen</div></div>
     </header>
     <section className="relative z-[1] mx-auto mt-9 max-w-xl">
       <div className="mb-4 flex items-end justify-between"><div><p className="text-sm font-medium text-[var(--color-text)]">Album bersama</p><h2 className="mt-1 text-3xl leading-none text-[var(--color-text)]">Cerita hari ini</h2></div><span className="rounded-full bg-[var(--color-background)]/65 px-3 py-1.5 text-xs text-[var(--color-text)]">{totalPhotos ? `${totalPhotos.toLocaleString("id-ID")} momen` : "Mulai dari sini"}</span></div>
-       <div id="guest-timeline" className="rounded-[var(--guest-radius)] bg-white p-3"><Timeline key={photos.map((photo) => photo.id).join(",")} slug={slug} guestId={session[0].guest_id} initialPhotos={photos} initialHasMore={totalPhotos > 20} galleryOpen={galleryOpen} /></div>
+      <div id="guest-timeline" className="rounded-[var(--guest-radius)] bg-white p-3"><Timeline key={photos.map((photo) => photo.id).join(",")} slug={slug} guestId={session[0].guest_id} initialPhotos={photos} initialHasMore={totalPhotos > 20} galleryOpen={galleryOpen} /></div>
     </section>
     <GuestUploadDock slug={slug} guestId={session[0].guest_id} open={true} uploadEnabled={uploadOpen} remaining={remaining} />
   </main>;
