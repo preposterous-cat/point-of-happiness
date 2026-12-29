@@ -109,7 +109,7 @@ export const getAdminGuests = cache(async (events: WorkspaceEvent[]) => {
   }
 });
 
-export type GalleryPhoto = { id: string; eventId: string; guestId: string | null; guest: string; url: string; createdAt: string };
+export type GalleryPhoto = { id: string; eventId: string; guestId: string | null; guest: string; url: string; createdAt: string; sharpnessScore: number | null; brightnessScore: number | null };
 
 export async function isEventAdmin(adminId: string, eventId: string) {
   const rows = await supabaseRows<{ role: string }>(`event_admins?select=role&event_id=eq.${eventId}&user_id=eq.${adminId}&limit=1`);
@@ -126,8 +126,8 @@ export async function getAdminEventPhotos(eventId: string, cursor?: { before: st
   const pageSize = 60;
   try {
     const filter = cursor ? `&or=(created_at.lt.${encodeURIComponent(cursor.before)},and(created_at.eq.${encodeURIComponent(cursor.before)},id.lt.${encodeURIComponent(cursor.beforeId)}))` : "";
-    const rows = await supabaseRows<{ id: string; event_id: string; guest_id: string | null; original_key: string; thumbnail_key: string; created_at: string; guests: { name: string } | null }>(
-      `photos?select=id,event_id,guest_id,original_key,thumbnail_key,created_at,guests(name)&event_id=eq.${eventId}&status=in.(ready,hidden)&order=created_at.desc,id.desc&limit=${pageSize + 1}${filter}`,
+    const rows = await supabaseRows<{ id: string; event_id: string; guest_id: string | null; original_key: string; thumbnail_key: string; created_at: string; sharpness_score: number | null; brightness_score: number | null; guests: { name: string } | null }>(
+      `photos?select=id,event_id,guest_id,original_key,thumbnail_key,created_at,sharpness_score,brightness_score,guests(name)&event_id=eq.${eventId}&status=in.(ready,hidden)&order=created_at.desc,id.desc&limit=${pageSize + 1}${filter}`,
     );
     const page = rows.slice(0, pageSize);
     const last = page[page.length - 1];
@@ -140,6 +140,8 @@ export async function getAdminEventPhotos(eventId: string, cursor?: { before: st
         guest: row.guests?.name ?? "Tamu",
         url: r2PublicUrl(row.original_key || row.thumbnail_key),
         createdAt: row.created_at,
+        sharpnessScore: row.sharpness_score,
+        brightnessScore: row.brightness_score,
       })),
       hasMore: rows.length > pageSize,
       next: rows.length > pageSize && last ? { before: last.created_at, beforeId: last.id } : null,

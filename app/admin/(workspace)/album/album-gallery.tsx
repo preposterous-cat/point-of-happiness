@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { photoUrl } from "@/app/landing/data";
 import { demoAlbumPhotos, formatDateShort, type WorkspaceEvent } from "../workspace-data";
 
-type Row = { id: string; guestId: string | null; guest: string; url: string; caption: string };
+type Row = { id: string; guestId: string | null; guest: string; url: string; caption: string; sharpnessScore: number | null; brightnessScore: number | null };
 
 function guestKey(row: { guestId: string | null; guest: string }) {
   return row.guestId ?? `name:${row.guest}`;
@@ -23,14 +23,16 @@ const demoRows: Row[] = demoAlbumPhotos.map((photo) => ({
   guest: photo.guest,
   url: photoUrl({ id: photo.photoId, alt: photo.alt }, 900),
   caption: `Pukul ${photo.time} · contoh`,
+  sharpnessScore: null,
+  brightnessScore: null,
 }));
 
-type ApiPhoto = { id: string; guestId?: string | null; guest: string; url: string; createdAt: string };
+type ApiPhoto = { id: string; guestId?: string | null; guest: string; url: string; createdAt: string; sharpnessScore?: number | null; brightnessScore?: number | null };
 type ApiPhotoPage = { photos?: ApiPhoto[]; hasMore?: boolean; next?: { before: string; beforeId: string } | null; total?: number | null; guests?: Array<{ id: string; name: string; count: number }> | null; error?: string };
 type ApiGroups = { groups?: Array<{ guestKey: string; guest: string; ids: string[] }>; error?: string };
 
 function toRow(photo: ApiPhoto): Row {
-  return { id: photo.id, guestId: photo.guestId ?? null, guest: photo.guest, url: photo.url, caption: formatPhotoTime(photo.createdAt) };
+  return { id: photo.id, guestId: photo.guestId ?? null, guest: photo.guest, url: photo.url, caption: formatPhotoTime(photo.createdAt), sharpnessScore: photo.sharpnessScore ?? null, brightnessScore: photo.brightnessScore ?? null };
 }
 
 function readFileName(header: string | null, fallback: string) {
@@ -92,23 +94,45 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
   const [busy, setBusy] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const [message, setMessage] = useState("");
+  const [recommendations, setRecommendations] = useState<Array<{ id: string; kind: "blurry" | "lighting"; sharpness: number; brightness: number }>>([]);
+  const [duplicateGroupCount, setDuplicateGroupCount] = useState(0);
+  const [duplicateGroups, setDuplicateGroups] = useState<string[][]>([]);
+  const [curationBusy, setCurationBusy] = useState(false);
   const sentinel = useRef<HTMLDivElement>(null);
   const activeEventRef = useRef(activeEventId);
   const filterRef = useRef(filterGuest);
   const selectAllToken = useRef(0);
+  const galleryGeneration = useRef(0);
+  const curationGeneration = useRef(0);
   const router = useRouter();
   const activeEvent = events.find((event) => event.id === activeEventId) ?? events[0];
+
+  const loadCuration = useCallback(async (eventId: string) => {
+    if (isDemo) return;
+    const generation = ++curationGeneration.current;
+    try {
+      const response = await fetch(`/api/admin/events/${eventId}/curation`, { cache: "no-store" });
+      const result = (await response.json().catch(() => null)) as { recommendations?: Array<{ id: string; kind: "blurry" | "lighting"; sharpness: number; brightness: number }>; duplicateGroups?: string[][] } | null;
+      if (response.ok && Array.isArray(result?.recommendations) && activeEventRef.current === eventId && curationGeneration.current === generation) {
+        setRecommendations(result.recommendations);
+        const groups = Array.isArray(result.duplicateGroups) ? result.duplicateGroups : [];
+        setDuplicateGroups(groups);
+        setDuplicateGroupCount(groups.length);
+      }
+    } catch { /* Galeri tetap dapat dipakai bila rekomendasi gagal dimuat. */ }
+  }, [isDemo]);
 
   useEffect(() => {
     activeEventRef.current = activeEventId;
     if (isDemo || !activeEventId) return;
+    const generation = ++galleryGeneration.current;
     let cancelled = false;
     const controller = new AbortController();
     void (async () => {
       try {
         const response = await fetch(`/api/admin/events/${activeEventId}/photos`, { signal: controller.signal, cache: "no-store" });
         const result = (await response.json().catch(() => null)) as ApiPhotoPage | null;
-        if (cancelled) return;
+        if (cancelled || galleryGeneration.current !== generation) return;
         if (!response.ok || !Array.isArray(result?.photos)) {
           setRows([]);
           setNextCursor(null);
@@ -128,8 +152,9 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
         setFilterGuest("all");
         filterRef.current = "all";
         setError("");
+        void loadCuration(activeEventId);
       } catch (reason) {
-        if (cancelled || (reason instanceof DOMException && reason.name === "AbortError")) return;
+        if (cancelled || galleryGeneration.current !== generation || (reason instanceof DOMException && reason.name === "AbortError")) return;
         setRows([]);
         setNextCursor(null);
         setTotal(null);
@@ -137,14 +162,14 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
         setLoadMoreFailed(false);
         setError("Koneksi bermasalah. Coba muat ulang galeri.");
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled && galleryGeneration.current === generation) setLoading(false);
       }
     })();
     return () => {
       cancelled = true;
       controller.abort();
     };
-  }, [activeEventId, isDemo, reloadToken]);
+  }, [activeEventId, isDemo, loadCuration, reloadToken]);
 
   useEffect(() => {
     if (!preview) return;
@@ -184,6 +209,7 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
   const loadMore = useCallback(async () => {
     if (isDemo || loading || loadingMore || !nextCursor || !activeEventId) return;
     const eventId = activeEventId;
+    const generation = galleryGeneration.current;
     setLoadingMore(true);
     setLoadMoreFailed(false);
     setMessage("");
@@ -191,7 +217,7 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
       const params = new URLSearchParams({ before: nextCursor.before, beforeId: nextCursor.beforeId });
       const response = await fetch(`/api/admin/events/${eventId}/photos?${params}`, { cache: "no-store" });
       const result = (await response.json().catch(() => null)) as ApiPhotoPage | null;
-      if (activeEventRef.current !== eventId) return;
+       if (activeEventRef.current !== eventId || galleryGeneration.current !== generation) return;
       if (!response.ok || !Array.isArray(result?.photos)) {
         setMessage(result?.error ?? "Gagal memuat foto berikutnya.");
         setLoadMoreFailed(true);
@@ -203,12 +229,12 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
       });
       setNextCursor(result.next ?? null);
     } catch {
-      if (activeEventRef.current === eventId) {
+      if (activeEventRef.current === eventId && galleryGeneration.current === generation) {
         setMessage("Gagal memuat foto berikutnya. Periksa koneksi lalu coba lagi.");
         setLoadMoreFailed(true);
       }
     } finally {
-      if (activeEventRef.current === eventId) setLoadingMore(false);
+       if (activeEventRef.current === eventId && galleryGeneration.current === generation) setLoadingMore(false);
     }
   }, [activeEventId, isDemo, loading, loadingMore, nextCursor]);
 
@@ -226,6 +252,8 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
 
   function switchEvent(eventId: string) {
     activeEventRef.current = eventId;
+    galleryGeneration.current += 1;
+    curationGeneration.current += 1;
     selectAllToken.current += 1;
     setSelectingAll(false);
     if (eventId === activeEventId) {
@@ -258,7 +286,23 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
     setSelecting(false);
     setPreview(null);
     setMessage("");
+    setRecommendations([]);
+    setDuplicateGroupCount(0);
+    setDuplicateGroups([]);
     if (!isDemo) window.history.replaceState(null, "", eventId === events[0]?.id ? "/admin/album" : `/admin/album?event=${eventId}`);
+    void loadCuration(eventId);
+  }
+
+  async function decideCuration(photoId: string, decision: "selected" | "dismissed") {
+    if (!activeEventId || curationBusy) return;
+    curationGeneration.current += 1;
+    setCurationBusy(true);
+    try {
+      const response = await fetch(`/api/admin/events/${activeEventId}/curation`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ photoId, decision }) });
+      if (!response.ok) throw new Error();
+      setRecommendations((current) => current.filter((item) => item.id !== photoId));
+      setMessage(decision === "selected" ? "Foto masuk pilihan kurasi." : "Rekomendasi dikeluarkan.");
+    } catch { setMessage("Pilihan kurasi gagal disimpan."); } finally { setCurationBusy(false); }
   }
 
   function retry() {
@@ -531,6 +575,15 @@ export function AlbumGallery({ events, isDemo, selectedEventId }: { events: Work
         <p role="status" className="rounded-2xl border border-[#2F4466]/15 bg-[#FFF7D6] px-4 py-2.5 text-[14px]">
           {message}
         </p>
+      )}
+
+      {!isDemo && (recommendations.length > 0 || duplicateGroups.length > 0) && (
+        <section aria-labelledby="curation-title" className="rounded-2xl border border-[#2F4466]/20 bg-[#E8F1FA]/70 px-4 py-3 text-[14px] text-[#2F4466]">
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 id="curation-title" className="font-semibold">Rekomendasi kurasi ({recommendations.length})</h2><span className="text-xs opacity-70">Tidak menghapus atau menyembunyikan foto</span></div>
+          {recommendations.length > 0 && <div className="mt-2 flex flex-wrap gap-2">{recommendations.slice(0, 12).map((item) => <span key={item.id} className="inline-flex items-center gap-2 rounded-full bg-white/80 px-3 py-1.5 text-xs"><span>{item.kind === "blurry" ? "Kandidat buram" : "Pencahayaan perlu ditinjau"}</span><button type="button" disabled={curationBusy} onClick={() => void decideCuration(item.id, "selected")} className="font-semibold underline">Masukkan</button><button type="button" disabled={curationBusy} onClick={() => void decideCuration(item.id, "dismissed")} className="underline">Keluarkan</button></span>)}</div>}
+          {recommendations.length > 12 && <p className="mt-2 text-xs opacity-70">Menampilkan 12 rekomendasi pertama.</p>}
+          {duplicateGroupCount > 0 && <div className="mt-3"><p className="font-semibold">{duplicateGroupCount} grup hampir kembar</p><div className="mt-1 flex flex-wrap gap-2 text-xs">{duplicateGroups.slice(0, 12).map((group, index) => <span key={group.join(",")} className="rounded-full bg-white/80 px-3 py-1.5">Grup {index + 1}: {group.length} foto</span>)}</div></div>}
+        </section>
       )}
 
       {error ? (

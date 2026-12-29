@@ -34,7 +34,7 @@ async function verifyImage(key: string, type: string, size: number) {
 export async function POST(request: Request, { params }: { params: Promise<{ slug: string }> }) {
   if (!isSameOrigin(request)) return Response.json({ error: "Permintaan tidak diizinkan." }, { status: 403 });
   const { slug } = await params; const token = (await cookies()).get(`guest_session_${slug}`)?.value;
-  const body = await request.json().catch(() => null) as { id?: string; key?: string; type?: string; size?: number; thumbnailKey?: string; thumbnailType?: string; thumbnailSize?: number } | null;
+  const body = await request.json().catch(() => null) as { id?: string; key?: string; type?: string; size?: number; thumbnailKey?: string; thumbnailType?: string; thumbnailSize?: number; analysisVersion?: string; sharpnessScore?: number; brightnessScore?: number; perceptualHash?: string } | null;
   if (!token || !body?.id || !body.key || !body.type || !body.thumbnailKey || body.thumbnailType !== "image/jpeg" || !Number.isSafeInteger(body.size) || body.size! < 1 || body.size! > 10 * 1024 * 1024 || !Number.isSafeInteger(body.thumbnailSize) || body.thumbnailSize! < 1 || body.thumbnailSize! > 2 * 1024 * 1024) return Response.json({ error: "Data upload tidak valid." }, { status: 400 });
   const url = process.env.SUPABASE_URL, serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!url || !serviceKey) return Response.json({ error: "Layanan upload belum tersedia." }, { status: 503 });
@@ -64,6 +64,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       const published = await ready.json().catch(() => null) as { remaining?: number } | null;
       return Response.json({ ok: true, remaining: published?.remaining }, { headers: { "Cache-Control": "no-store" } });
     }
+    const analysisValid = body.analysisVersion === "v1" && Number.isFinite(body.sharpnessScore) && body.sharpnessScore! >= 0 && body.sharpnessScore! <= 100000 && Number.isFinite(body.brightnessScore) && body.brightnessScore! >= 0 && body.brightnessScore! <= 255 && typeof body.perceptualHash === "string" && /^[0-9a-f]{16}$/i.test(body.perceptualHash);
+    if (body.analysisVersion && !analysisValid) return Response.json({ error: "Metadata kurasi tidak valid." }, { status: 400 });
     const [object, thumbnailObject] = await Promise.all([headR2(body.key), headR2(body.thumbnailKey)]);
     const size = Number(object.headers.get("content-length"));
     const thumbnailSize = Number(thumbnailObject.headers.get("content-length"));
@@ -74,6 +76,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
       thumbnailMetadataValid ? verifyImage(body.thumbnailKey, body.thumbnailType, thumbnailSize) : Promise.resolve(false),
     ]);
     if (!originalMetadataValid || !originalValid || !thumbnailMetadataValid || !thumbnailValid) return Response.json({ error: "Upload foto ke penyimpanan belum terverifikasi." }, { status: 400 });
+    if (analysisValid) {
+      const analysis = await fetch(`${url.replace(/\/$/, "")}/rest/v1/photos?id=eq.${encodeURIComponent(body.id)}&event_id=eq.${session.event_id}&guest_id=eq.${session.guest_id}&status=eq.pending`, { method: "PATCH", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ analysis_version: body.analysisVersion, sharpness_score: body.sharpnessScore, brightness_score: body.brightnessScore, perceptual_hash: body.perceptualHash }), cache: "no-store" });
+      if (!analysis.ok) return Response.json({ error: "Metadata foto belum dapat disimpan." }, { status: 503 });
+    }
     const ready = await fetch(`${url.replace(/\/$/, "")}/rest/v1/rpc/publish_guest_photo`, { method: "POST", headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, "Content-Type": "application/json" }, body: JSON.stringify({ photo_id: body.id, event_id: session.event_id, guest_id: session.guest_id, original_path: body.key, thumbnail_path: body.thumbnailKey }), cache: "no-store" });
     if (!ready.ok) return Response.json({ error: "Foto belum dapat diterbitkan." }, { status: 503 });
     const published = await ready.json().catch(() => null) as { remaining?: number } | null;
