@@ -1,13 +1,28 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 
 export function GuestEntry({ slug, token, hasSession }: { slug: string; token: string; hasSession: boolean }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  if (hasSession) return <div className="guest-glass rounded-[var(--guest-radius)] p-5"><p className="font-serif text-2xl text-[var(--color-text)]">Senang bertemu lagi!</p><p className="mt-1 text-base leading-relaxed text-[var(--color-text)]">Sesi tamu Anda masih aktif. Album siap dibuka kembali.</p><button type="button" onClick={() => router.push(`/e/${slug}/upload`)} className="guest-pill mt-4 min-h-12 w-full bg-[var(--color-primary)] px-5 text-base font-medium text-[var(--color-background)] transition hover:bg-[var(--theme-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-focus)]">Kembali ke album <span aria-hidden="true">→</span></button></div>;
+  const [continueEmbedded, setContinueEmbedded] = useState(false);
+  const embedded = useSyncExternalStore(() => () => undefined, () => {
+    const ua = navigator.userAgent.toLowerCase();
+    return /(fbav|fban|instagram|line\/|wv\)|; wv|snapchat|twitter|whatsapp|telegram|tiktok|linkedin|musical_ly)/.test(ua) || (/iphone|ipad|ipod/.test(ua) && !/safari/.test(ua));
+  }, () => false);
+  function openBrowser() {
+    const current = window.location.href;
+    if (/android/.test(navigator.userAgent.toLowerCase())) {
+      const url = new URL(current);
+      window.location.href = `intent://${url.host}${url.pathname}${url.search}#Intent;scheme=${url.protocol.replace(":", "")};end`;
+      return;
+    }
+    window.open(current, "_blank", "noopener,noreferrer");
+  }
+  if (hasSession) return <div className="guest-glass rounded-[var(--guest-radius)] p-5"><p className="font-serif text-2xl text-[var(--color-text)]">Senang bertemu lagi!</p><p className="mt-1 text-base leading-relaxed text-[var(--color-text)]">Sesi tamu Anda masih aktif. Album siap dibuka kembali.</p><button type="button" onClick={() => router.push(`/e/${slug}/upload`)} className="guest-pill mt-4 min-h-12 w-full bg-[var(--color-primary)] px-5 text-base font-medium text-[var(--color-background)] transition hover:bg-[var(--theme-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-focus)]">Kembali ke album <span aria-hidden="true">→</span></button><button type="button" onClick={openBrowser} className="mt-3 min-h-11 w-full rounded-full border border-[var(--theme-border)] px-4 text-sm font-semibold text-[var(--color-text)] transition hover:bg-[var(--color-background)]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-focus)]">Buka di browser perangkat <span aria-hidden="true">↗</span></button></div>;
+  if (embedded && !continueEmbedded) return <div className="guest-glass rounded-[var(--guest-radius)] p-5"><p className="font-serif text-2xl text-[var(--color-text)]">Buka album di browser</p><p className="mt-2 text-base leading-relaxed text-[var(--color-text)]">Pilih browser di perangkat Anda agar kamera dan album bekerja lebih lengkap.</p><button type="button" onClick={openBrowser} className="guest-pill mt-4 min-h-12 w-full bg-[var(--color-primary)] px-5 text-base font-medium text-[var(--color-background)] transition hover:bg-[var(--theme-primary-hover)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-focus)]">Buka di browser perangkat <span aria-hidden="true">↗</span></button><button type="button" onClick={() => setContinueEmbedded(true)} className="mt-3 min-h-11 w-full rounded-full border border-[var(--theme-border)] px-4 text-sm font-semibold text-[var(--color-text)] transition hover:bg-[var(--color-background)]/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--theme-focus)]">Lanjutkan di browser ini</button></div>;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (busy) return; setBusy(true); setError("");
     try {
