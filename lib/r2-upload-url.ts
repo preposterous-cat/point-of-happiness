@@ -37,7 +37,8 @@ export async function deleteR2Object(key: string) {
 
 const hmac = (key: Buffer | string, value: string) => createHmac("sha256", key).update(value).digest();
 
-export function createR2UploadUrl(key: string, contentType: string, contentLength: number) {
+export function createR2UploadUrl(key: string, contentType: string, _contentLength: number) {
+  void _contentLength;
   const endpoint = process.env.R2_ENDPOINT;
   const bucket = process.env.R2_BUCKET_NAME;
   const accessKey = process.env.R2_ACCESS_KEY_ID;
@@ -49,10 +50,10 @@ export function createR2UploadUrl(key: string, contentType: string, contentLengt
   const amzDate = now.toISOString().replace(/[:-]|\.\d{3}/g, "");
   const date = amzDate.slice(0, 8);
   const scope = `${date}/auto/s3/aws4_request`;
-  const params = new URLSearchParams({ "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${accessKey}/${scope}`, "X-Amz-Date": amzDate, "X-Amz-Expires": "300", "X-Amz-SignedHeaders": "content-length;content-type;host" });
+  const params = new URLSearchParams({ "X-Amz-Algorithm": "AWS4-HMAC-SHA256", "X-Amz-Credential": `${accessKey}/${scope}`, "X-Amz-Date": amzDate, "X-Amz-Expires": "300", "X-Amz-SignedHeaders": "content-type;host" });
   const canonicalQuery = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("&");
   const payloadHash = "UNSIGNED-PAYLOAD";
-  const canonical = `PUT\n${path}\n${canonicalQuery}\ncontent-length:${contentLength}\ncontent-type:${contentType}\nhost:${base.host}\n\ncontent-length;content-type;host\n${payloadHash}`;
+  const canonical = `PUT\n${path}\n${canonicalQuery}\ncontent-type:${contentType}\nhost:${base.host}\n\ncontent-type;host\n${payloadHash}`;
   const toSign = `AWS4-HMAC-SHA256\n${amzDate}\n${scope}\n${createHash("sha256").update(canonical).digest("hex")}`;
   const signingKey = hmac(hmac(hmac(hmac(Buffer.from(`AWS4${secret}`), date), "auto"), "s3"), "aws4_request");
   params.set("X-Amz-Signature", hmac(signingKey, toSign).toString("hex"));
